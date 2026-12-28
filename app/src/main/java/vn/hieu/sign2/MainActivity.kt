@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         db=SignDb(this);lm=getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,true)
         window.statusBarColor=0xFF17191D.toInt();window.navigationBarColor=0xFF101114.toInt()
         val root=LinearLayout(this).apply{orientation=1;setBackgroundColor(0xFF17191D.toInt())}
         val scroll=ScrollView(this)
@@ -91,15 +92,79 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
         if(recording&&SystemClock.elapsedRealtime()-lastSave>=15000L){db.log("HÀNH TRÌNH","Điểm GPS",location.latitude,location.longitude,kmh,System.currentTimeMillis());lastSave=SystemClock.elapsedRealtime();refreshEvents()}
     }
+    private data class SignChoice(val code:String,val title:String,val glyph:String,val needsValue:Boolean=false)
+    private val signChoices = listOf(
+        SignChoice("P.130","Cấm dừng xe và đỗ xe","✕"),
+        SignChoice("P.131a","Cấm đỗ xe","╱"),
+        SignChoice("P.131b","Cấm đỗ xe ngày lẻ","1"),
+        SignChoice("P.131c","Cấm đỗ xe ngày chẵn","2"),
+        SignChoice("P.123a","Cấm rẽ trái","↰"),
+        SignChoice("P.123b","Cấm rẽ phải","↱"),
+        SignChoice("P.124a","Cấm quay đầu xe","↶"),
+        SignChoice("P.124b","Cấm ô tô quay đầu xe","🚗"),
+        SignChoice("P.124c","Cấm rẽ trái và quay đầu","↰↶"),
+        SignChoice("P.124d","Cấm rẽ phải và quay đầu","↱↶"),
+        SignChoice("P.124e","Cấm ô tô rẽ trái và quay đầu","🚗↰"),
+        SignChoice("P.124f","Cấm ô tô rẽ phải và quay đầu","🚗↱"),
+        SignChoice("P.127","Tốc độ tối đa cho phép","60",true),
+        SignChoice("P.127a","Tốc độ tối đa ban đêm","60",true),
+        SignChoice("R.420","Bắt đầu khu đông dân cư","🏙"),
+        SignChoice("R.421","Hết khu đông dân cư","🏙̸"),
+        SignChoice("P.101","Đường cấm","⛔"),
+        SignChoice("P.102","Cấm đi ngược chiều","⛔"),
+        SignChoice("P.103a","Cấm xe ô tô","🚗"),
+        SignChoice("P.104","Cấm xe máy","🏍"),
+        SignChoice("P.105","Cấm ô tô và xe máy","🚗🏍"),
+        SignChoice("P.125","Cấm vượt","⇄"),
+        SignChoice("P.128","Cấm sử dụng còi","🔊"),
+        SignChoice("P.136","Cấm đi thẳng","↑"),
+        SignChoice("P.137","Cấm rẽ trái, rẽ phải","↰↱"),
+        SignChoice("P.138","Cấm đi thẳng, rẽ trái","↑↰"),
+        SignChoice("P.139","Cấm đi thẳng, rẽ phải","↑↱")
+    )
     private fun addSign(){
-        val type=EditText(this).apply{hint="Loại: Tốc độ / Cấm rẽ / Cấm dừng…"}
-        val value=EditText(this).apply{hint="Giá trị / nội dung biển báo"}
-        val place=EditText(this).apply{hint="Tên đường, chiều đường, mô tả"}
-        val radius=EditText(this).apply{hint="Bán kính cảnh báo (m)";setText("300");inputType=2}
-        val form=LinearLayout(this).apply{orientation=1;setPadding(dp(18),0,dp(18),0);addView(type);addView(value);addView(place);addView(radius)}
+        val labels=signChoices.map{"${it.glyph}   ${it.code} — ${it.title}"}.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Chọn đúng biển báo theo QCVN 41:2024")
+            .setItems(labels){_,which->showSignDetails(signChoices[which])}
+            .setNegativeButton("HỦY",null).show()
+    }
+    private fun showSignDetails(choice:SignChoice){
+        val value=EditText(this).apply{
+            hint=if(choice.needsValue)"Nhập số km/h trên biển (ví dụ 59, 60, 70, 80)" else "Giá trị bổ sung (nếu có)"
+            if(choice.needsValue){inputType=2;setText("60")}
+        }
+        val road=EditText(this).apply{hint="Tên đường / tuyến / chiều áp dụng"}
+        val direction=EditText(this).apply{hint="Hướng xe chạy (ví dụ: hướng Đông, chiều về trung tâm)"}
+        val radius=EditText(this).apply{hint="Khoảng cách cảnh báo (m)";setText("300");inputType=2}
+        val schedule=EditText(this).apply{hint="Thời gian hiệu lực (ví dụ: 06:00–09:00; để trống nếu cả ngày)"}
         val current=fix
-        val message=if(current==null)"Chưa có GPS: lưu được nhưng chưa thể cảnh báo theo vị trí." else "Tọa độ GPS %.6f, %.6f".format(Locale.US,current.latitude,current.longitude)
-        AlertDialog.Builder(this).setTitle("Ghi nhận biển báo").setMessage(message).setView(form).setPositiveButton("LƯU"){_,_->if(type.text.isNotBlank()){db.add(type.text.toString(),value.text.toString(),place.text.toString(),current?.latitude,current?.longitude,(radius.text.toString().toIntOrNull()?:300).coerceIn(30,3000));refreshSigns();toast("Đã lưu biển báo và tọa độ GPS nếu có")}}.setNegativeButton("HỦY",null).show()
+        val coords=if(current==null)"Chưa có GPS fix — cần ghim vị trí sau khi định vị." else
+            "GPS: %.6f, %.6f • sai số ±%.0f m".format(Locale.US,current.latitude,current.longitude,current.accuracy)
+        val form=LinearLayout(this).apply{
+            orientation=1;setPadding(dp(20),0,dp(20),0)
+            addView(txt("${choice.glyph}   ${choice.code} — ${choice.title}",18f,-1))
+            addView(txt(coords,12f,0xFF80CBC4.toInt()))
+            if(choice.needsValue)addView(txt("Giá trị trên biển là dữ liệu bắt buộc; không tự suy ra từ khu dân cư.",12f,0xFFFFCC80.toInt()))
+            addView(value);addView(road);addView(direction);addView(schedule);addView(radius)
+        }
+        AlertDialog.Builder(this).setTitle("Khai báo hiệu lực biển")
+            .setView(form)
+            .setPositiveButton("LƯU"){_,_->
+                if(choice.needsValue && value.text.toString().toIntOrNull()==null){
+                    toast("Vui lòng nhập tốc độ hợp lệ (km/h).");return@setPositiveButton
+                }
+                val description=buildString{
+                    append(choice.title)
+                    if(value.text.isNotBlank())append(" • "+value.text.toString().trim()+(if(choice.needsValue)" km/h" else ""))
+                }
+                val metadata=listOf(road.text.toString().trim(),direction.text.toString().trim(),
+                    if(schedule.text.isNotBlank())"Hiệu lực: "+schedule.text.toString().trim() else "")
+                    .filter{it.isNotBlank()}.joinToString(" • ")
+                val loc=listOf(metadata,if(current!=null)"GPS ${"%.6f".format(Locale.US,current.latitude)}, ${"%.6f".format(Locale.US,current.longitude)}" else "Chưa ghim GPS").filter{it.isNotBlank()}.joinToString(" | ")
+                db.add("${choice.code} • ${choice.title}",description,loc,current?.latitude,current?.longitude,
+                    (radius.text.toString().toIntOrNull()?:300).coerceIn(30,3000))
+                refreshSigns();toast("Đã lưu ${choice.code}"+if(current==null)" — chưa có tọa độ GPS" else " cùng tọa độ GPS")
+            }.setNegativeButton("HỦY",null).show()
     }
     private fun refreshSigns(){
         if(!::signs.isInitialized)return
